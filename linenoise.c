@@ -2201,7 +2201,7 @@ static char *linenoiseNoTTY(void) {
  * for a blacklist of stupid terminals, and later either calls the line
  * editing function or uses a simple line reader so that you will be able
  * to type something even in the most desperate of the conditions. */
-char *linenoise(const char *prompt) {
+const char *linenoise(const char *prompt) {
     if (!isatty(STDIN_FILENO) && !getenv("LINENOISE_ASSUME_TTY")) {
         /* Not a tty: read from file / pipe. In this mode we don't want any
          * limit to the line size, so we call a function to handle that. */
@@ -2231,9 +2231,9 @@ char *linenoise(const char *prompt) {
  * the linenoise returned buffer is freed with the same allocator it was
  * created with. Useful when the main program is using an alternative
  * allocator. */
-void linenoiseFree(void *ptr) {
+void linenoiseFree(const char *ptr) {
     if (ptr == linenoiseEditMore) return; // Protect from API misuse.
-    free(ptr);
+    free((void *)ptr);
 }
 
 /* ================================ History ================================= */

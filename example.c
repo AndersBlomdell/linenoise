@@ -21,7 +21,7 @@ char *hints(const char *buf, int *color, int *bold) {
 }
 
 int main(int argc, char **argv) {
-    char *line;
+    const char *line;
     char *prgname = argv[0];
     int async = 0;
     const char *prompt = "hello> ";
@@ -124,7 +124,7 @@ int main(int argc, char **argv) {
         } else if (line[0] == '/') {
             printf("Unreconized command: %s\n", line);
         }
-        free(line);
+        linenoiseFree(line);
     }
     return 0;
 }

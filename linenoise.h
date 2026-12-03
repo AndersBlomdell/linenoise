@@ -88,8 +88,8 @@ void linenoiseHide(struct linenoiseState *l);
 void linenoiseShow(struct linenoiseState *l);
 
 /* Blocking API. */
-char *linenoise(const char *prompt);
-void linenoiseFree(void *ptr);
+const char *linenoise(const char *prompt);
+void linenoiseFree(const char *ptr);
 
 /* Completion API. */
 typedef void(linenoiseCompletionCallback)(const char *, linenoiseCompletions *);
