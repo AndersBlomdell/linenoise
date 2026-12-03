@@ -117,6 +117,7 @@
 #include <unistd.h>
 #include <stdint.h>
 #include "linenoise.h"
+#include "linenoise-internal.h"
 
 #define LINENOISE_DEFAULT_HISTORY_MAX_LEN 100
 #define LINENOISE_MAX_LINE (1024*1024)      // That will get dynamically allocated
@@ -1658,6 +1659,17 @@ void linenoiseEditDeletePrevWord(struct linenoiseState *l) {
     refreshLine(l);
 }
 
+struct linenoiseState *linenoiseCreate()
+{
+    /* Use calloc to get zeroed memory */ 
+    return calloc(1, sizeof(struct linenoiseState));
+}
+
+void linenoiseDestroy(struct linenoiseState *ls)
+{
+    free(ls);
+}
+
 /* This function is part of the multiplexed API of Linenoise, that is used
  * in order to implement the blocking variant of the API but can also be
  * called by the user directly in an event driven program. It will:
@@ -1852,7 +1864,7 @@ static void linenoiseEditPaste(struct linenoiseState *l) {
     free(buf);
 }
 
-char *linenoiseEditMore = "If you see this, you are misusing the API: when linenoiseEditFeed() is called, if it returns linenoiseEditMore the user is yet editing the line. See the README file for more information.";
+const char *linenoiseEditMore = "If you see this, you are misusing the API: when linenoiseEditFeed() is called, if it returns linenoiseEditMore the user is yet editing the line. See the README file for more information.";
 
 /* This function is part of the multiplexed API of linenoise, see the top
  * comment on linenoiseEditStart() for more information. Call this function
@@ -1872,7 +1884,7 @@ char *linenoiseEditMore = "If you see this, you are misusing the API: when linen
  *
  * Some other errno: I/O error.
  */
-char *linenoiseEditFeed(struct linenoiseState *l) {
+const char *linenoiseEditFeed(struct linenoiseState *l) {
     /* Not a TTY, pass control to line reading without character
      * count limits. */
     if (!isatty(l->ifd) && !getenv("LINENOISE_ASSUME_TTY")) return linenoiseNoTTY();
@@ -2092,11 +2104,11 @@ void linenoiseEditStop(struct linenoiseState *l) {
  * the blocking linenoise API, wait for the user to complete the editing
  * and return the buffer. This wrapper owns l.buf, so it can let the edit
  * state grow it dynamically for large pasted input. */
-static char *linenoiseBlockingEdit(int stdin_fd, int stdout_fd, const char *prompt)
+static const char *linenoiseBlockingEdit(int stdin_fd, int stdout_fd, const char *prompt)
 {
     struct linenoiseState l;
     char *buf = malloc(LINENOISE_INITIAL_BUFLEN);
-    char *res;
+    const char *res;
 
     if (buf == NULL) {
         errno = ENOMEM;

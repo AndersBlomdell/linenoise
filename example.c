@@ -73,25 +73,27 @@ int main(int argc, char **argv) {
             /* Asynchronous mode using the multiplexing API: wait for
              * data on stdin, and simulate async data coming from some source
              * using the select(2) timeout. */
-            struct linenoiseState ls;
+            struct linenoiseState *ls = linenoiseCreate();
             char buf[1024];
-            linenoiseEditStart(&ls,-1,-1,buf,sizeof(buf),prompt);
+            int stdin_fd = 0;
+            int stdout_fd = 1;
+            linenoiseEditStart(ls,stdin_fd,stdout_fd,buf,sizeof(buf),prompt);
             while(1) {
 		fd_set readfds;
 		struct timeval tv;
 		int retval;
 
 		FD_ZERO(&readfds);
-		FD_SET(ls.ifd, &readfds);
+		FD_SET(stdin_fd, &readfds);
 		tv.tv_sec = 1; // 1 sec timeout
 		tv.tv_usec = 0;
 
-		retval = select(ls.ifd+1, &readfds, NULL, NULL, &tv);
+		retval = select(stdin_fd+1, &readfds, NULL, NULL, &tv);
 		if (retval == -1) {
 		    perror("select()");
                     exit(1);
 		} else if (retval) {
-		    line = linenoiseEditFeed(&ls);
+		    line = linenoiseEditFeed(ls);
                     /* A NULL return means: line editing is continuing.
                      * Otherwise the user hit enter or stopped editing
                      * (CTRL+C/D). */
@@ -99,13 +101,16 @@ int main(int argc, char **argv) {
 		} else {
 		    // Timeout occurred
                     static int counter = 0;
-                    linenoiseHide(&ls);
+                    linenoiseHide(ls);
 		    printf("Async output %d.\n", counter++);
-                    linenoiseShow(&ls);
+                    linenoiseShow(ls);
 		}
             }
-            linenoiseEditStop(&ls);
-            if (line == NULL) exit(0); /* Ctrl+D/C. */
+            linenoiseEditStop(ls);
+            if (line == NULL) {
+                linenoiseDestroy(ls);
+                exit(0); /* Ctrl+D/C. */
+            }
         }
 
         /* Do something with the string. */
