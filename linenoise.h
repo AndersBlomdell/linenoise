@@ -44,17 +44,14 @@ extern "C" {
 #endif
 
 #include <stddef.h> /* For size_t. */
+#include "linenoise-completions.h"
 
 extern const char *linenoiseEditMore;
 
 /* The linenoiseState structure represents the state during line editing.
  * We pass this state to functions implementing specific editing
  * functionalities. */
-  struct linenoiseState;
-typedef struct linenoiseCompletions {
-  size_t len;
-  char **cvec;
-} linenoiseCompletions;
+struct linenoiseState;
 
 /* Non blocking API. */
 struct linenoiseState *linenoiseCreate();
@@ -68,15 +65,6 @@ void linenoiseShow(struct linenoiseState *l);
 /* Blocking API. */
 const char *linenoise(const char *prompt);
 void linenoiseFree(const char *ptr);
-
-/* Completion API. */
-typedef void(linenoiseCompletionCallback)(const char *, linenoiseCompletions *);
-typedef char*(linenoiseHintsCallback)(const char *, int *color, int *bold);
-typedef void(linenoiseFreeHintsCallback)(void *);
-void linenoiseSetCompletionCallback(linenoiseCompletionCallback *);
-void linenoiseSetHintsCallback(linenoiseHintsCallback *);
-void linenoiseSetFreeHintsCallback(linenoiseFreeHintsCallback *);
-void linenoiseAddCompletion(linenoiseCompletions *, const char *);
 
 /* History API. */
 int linenoiseHistoryAdd(const char *line);

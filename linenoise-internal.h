@@ -44,8 +44,12 @@ extern "C" {
 #endif
 
 #include <stddef.h> /* For size_t. */
+#include "linenoise-internal.h"
 
 #define LINENOISE_MAX_FOLDS 16
+#define REFRESH_CLEAN (1<<0)    // Clean the old prompt from the screen
+#define REFRESH_WRITE (1<<1)    // Rewrite the prompt on the screen.
+#define REFRESH_ALL (REFRESH_CLEAN|REFRESH_WRITE) // Do both.
 
 /* The linenoiseState structure represents the state during line editing.
  * We pass this state to functions implementing specific editing
@@ -72,6 +76,18 @@ struct linenoiseState {
     size_t fold_start[LINENOISE_MAX_FOLDS]; /* Folded range start offsets. */
     size_t fold_end[LINENOISE_MAX_FOLDS];   /* Folded range end offsets. */
 };
+
+/* TODO: remove check begin */
+int linenoiseCompleteLine(struct linenoiseState *ls, int keypressed);
+extern linenoiseHintsCallback *hintsCallback;
+extern linenoiseFreeHintsCallback *freeHintsCallback;
+extern linenoiseCompletionCallback *completionCallback;
+void linenoiseRefreshLineWithCompletion(struct linenoiseState *ls, linenoiseCompletions *lc, int flags);
+void linenoiseBeep(void);
+void linenoiseRefreshLineWithFlags(struct linenoiseState *l, int flags);
+void linenoiseRefreshLine(struct linenoiseState *l);
+void linenoiseFoldClear(struct linenoiseState *l);
+/* TODO: remove check end */
 
 #ifdef __cplusplus
 }
