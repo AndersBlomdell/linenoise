@@ -58,78 +58,94 @@ int main(int argc, char **argv) {
      * where entries are separated by newlines. */
     linenoiseHistoryLoad("history.txt"); /* Load the history at startup */
 
-    /* Now this is the main loop of the typical linenoise-based application.
-     * The call to linenoise() will block as long as the user types something
-     * and presses enter.
-     *
-     * The typed string is returned as a malloc() allocated string by
-     * linenoise, so the user needs to free() it. */
-
-    while(1) {
-        if (!async) {
+    if (!async) {
+        /* Now this is the main loop of the typical linenoise-based application.
+         * The call to linenoise() will block as long as the user types something
+         * and presses enter.
+         *
+         * The typed string is returned as a malloc() allocated string by
+         * linenoise, so the user needs to free() it. */
+        while(1) {
             line = linenoise(prompt);
             if (line == NULL) break;
-        } else {
-            /* Asynchronous mode using the multiplexing API: wait for
-             * data on stdin, and simulate async data coming from some source
-             * using the select(2) timeout. */
-            struct linenoiseState *ls = linenoiseCreate();
-            char buf[1024];
-            int stdin_fd = 0;
-            int stdout_fd = 1;
-            linenoiseEditStart(ls,stdin_fd,stdout_fd,buf,sizeof(buf),prompt);
-            while(1) {
-		fd_set readfds;
-		struct timeval tv;
-		int retval;
 
-		FD_ZERO(&readfds);
-		FD_SET(stdin_fd, &readfds);
-		tv.tv_sec = 1; // 1 sec timeout
-		tv.tv_usec = 0;
-
-		retval = select(stdin_fd+1, &readfds, NULL, NULL, &tv);
-		if (retval == -1) {
-		    perror("select()");
-                    exit(1);
-		} else if (retval) {
-		    line = linenoiseEditFeed(ls);
-                    /* A NULL return means: line editing is continuing.
-                     * Otherwise the user hit enter or stopped editing
-                     * (CTRL+C/D). */
-                    if (line != linenoiseEditMore) break;
-		} else {
-		    // Timeout occurred
-                    static int counter = 0;
-                    linenoiseHide(ls);
-		    printf("Async output %d.\n", counter++);
-                    linenoiseShow(ls);
-		}
+            /* Do something with the string. */
+            if (line[0] != '\0' && line[0] != '/') {
+                printf("echo: '%s'\n", line);
+                linenoiseHistoryAdd(line); /* Add to the history. */
+                linenoiseHistorySave("history.txt"); /* Save the history on disk. */
+            } else if (!strncmp(line,"/historylen",11)) {
+                /* The "/historylen" command will change the history len. */
+                int len = atoi(line+11);
+                linenoiseHistorySetMaxLen(len);
+            } else if (!strncmp(line, "/mask", 5)) {
+                linenoiseMaskModeEnable();
+            } else if (!strncmp(line, "/unmask", 7)) {
+                linenoiseMaskModeDisable();
+            } else if (line[0] == '/') {
+                printf("Unreconized command: %s\n", line);
             }
-            linenoiseEditStop(ls);
-            if (line == NULL) {
-                linenoiseDestroy(ls);
-                exit(0); /* Ctrl+D/C. */
+            linenoiseFree(line);
+        }
+    } else {
+        /* Asynchronous mode using the multiplexing API: wait for
+         * data on stdin, and simulate async data coming from some source
+         * using the select(2) timeout. */
+        char buf[1024];
+        int stdin_fd = 0;
+        int stdout_fd = 1;
+        struct linenoiseState *ls = linenoiseCreate();
+        linenoiseEditStart(ls,stdin_fd,stdout_fd,buf,sizeof(buf),prompt);
+        while(1) {
+            fd_set readfds;
+            struct timeval tv;
+            int retval;
+
+            FD_ZERO(&readfds);
+            FD_SET(stdin_fd, &readfds);
+            tv.tv_sec = 1; // 1 sec timeout
+            tv.tv_usec = 0;
+
+            retval = select(stdin_fd+1, &readfds, NULL, NULL, &tv);
+            if (retval == -1) {
+                perror("select()");
+                exit(1);
+            } if (retval == 0) {
+                // Timeout occurred
+                static int counter = 0;
+                linenoiseHide(ls);
+                printf("Async output %d.\n", counter++);
+                linenoiseShow(ls);
+            } else {
+                line = linenoiseEditFeed(ls);
+                /* A NULL return means: line editing is continuing.
+                 * Otherwise the user hit enter or stopped editing
+                 * (CTRL+C/D). */
+                if (line != linenoiseEditMore) {
+                    linenoiseEditStop(ls);
+                    if (line == NULL) break;
+                    /* Do something with the string. */
+                    if (line[0] != '\0' && line[0] != '/') {
+                        printf("echo: '%s'\n", line);
+                        linenoiseHistoryAdd(line); /* Add to the history. */
+                        linenoiseHistorySave("history.txt"); /* Save the history on disk. */
+                    } else if (!strncmp(line,"/historylen",11)) {
+                        /* The "/historylen" command will change the history len. */
+                        int len = atoi(line+11);
+                        linenoiseHistorySetMaxLen(len);
+                    } else if (!strncmp(line, "/mask", 5)) {
+                        linenoiseMaskModeEnable();
+                    } else if (!strncmp(line, "/unmask", 7)) {
+                        linenoiseMaskModeDisable();
+                    } else if (line[0] == '/') {
+                        printf("Unreconized command: %s\n", line);
+                    }
+                    linenoiseFree(line);
+                    linenoiseEditStart(ls,stdin_fd,stdout_fd,buf,sizeof(buf),prompt);
+                }
             }
         }
-
-        /* Do something with the string. */
-        if (line[0] != '\0' && line[0] != '/') {
-            printf("echo: '%s'\n", line);
-            linenoiseHistoryAdd(line); /* Add to the history. */
-            linenoiseHistorySave("history.txt"); /* Save the history on disk. */
-        } else if (!strncmp(line,"/historylen",11)) {
-            /* The "/historylen" command will change the history len. */
-            int len = atoi(line+11);
-            linenoiseHistorySetMaxLen(len);
-        } else if (!strncmp(line, "/mask", 5)) {
-            linenoiseMaskModeEnable();
-        } else if (!strncmp(line, "/unmask", 7)) {
-            linenoiseMaskModeDisable();
-        } else if (line[0] == '/') {
-            printf("Unreconized command: %s\n", line);
-        }
-        linenoiseFree(line);
+        linenoiseDestroy(ls);
     }
     return 0;
 }
