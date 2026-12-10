@@ -117,7 +117,6 @@
 #include <unistd.h>
 #include <stdint.h>
 #include "linenoise.h"
-#include "linenoise-internal.h"
 
 #define LINENOISE_DEFAULT_HISTORY_MAX_LEN 100
 #define LINENOISE_MAX_LINE (1024*1024)      // That will get dynamically allocated
@@ -126,8 +125,14 @@
 #define PASTE_FOLD_CONTEXT 8                // Context chars kept around generic folds.
 #define PASTE_MAX_BYTES LINENOISE_MAX_LINE
 static char *unsupported_term[] = {"dumb","cons25","emacs",NULL};
+static linenoiseCompletionCallback *completionCallback = NULL;
+static linenoiseHintsCallback *hintsCallback = NULL;
+static linenoiseFreeHintsCallback *freeHintsCallback = NULL;
 static char *linenoiseReadLine(FILE *fp, int *err);
 static char *linenoiseNoTTY(void);
+static void refreshLineWithCompletion(struct linenoiseState *ls, linenoiseCompletions *lc, int flags);
+static void refreshLineWithFlags(struct linenoiseState *l, int flags);
+static void linenoiseFoldClear(struct linenoiseState *l);
 
 static struct termios orig_termios; /* In order to restore at exit.*/
 static int maskmode = 0; /* Show "***" instead of input. For passwords. */
@@ -502,6 +507,10 @@ enum KEY_ACTION{
 
 static void linenoiseAtExit(void);
 int linenoiseHistoryAdd(const char *line);
+#define REFRESH_CLEAN (1<<0)    // Clean the old prompt from the screen
+#define REFRESH_WRITE (1<<1)    // Rewrite the prompt on the screen.
+#define REFRESH_ALL (REFRESH_CLEAN|REFRESH_WRITE) // Do both.
+static void refreshLine(struct linenoiseState *l);
 
 /* Debugging macro. */
 #if 0
@@ -686,9 +695,156 @@ void linenoiseClearScreen(void) {
 
 /* Beep, used for completion when there is nothing to complete or when all
  * the choices were already shown. */
-void linenoiseBeep(void) {
+static void linenoiseBeep(void) {
     fprintf(stderr, "\x7");
     fflush(stderr);
+}
+
+/* ============================== Completion ================================ */
+
+/* Free a list of completion option populated by linenoiseAddCompletion(). */
+static void freeCompletions(linenoiseCompletions *lc) {
+    size_t i;
+    for (i = 0; i < lc->len; i++)
+        free(lc->cvec[i]);
+    if (lc->cvec != NULL)
+        free(lc->cvec);
+}
+
+/* Called by completeLine() and linenoiseShow() to render the current
+ * edited line with the proposed completion. If the current completion table
+ * is already available, it is passed as second argument, otherwise the
+ * function will use the callback to obtain it.
+ *
+ * Flags are the same as refreshLine*(), that is REFRESH_* macros. */
+static void refreshLineWithCompletion(struct linenoiseState *ls, linenoiseCompletions *lc, int flags) {
+    /* Obtain the table of completions if the caller didn't provide one. */
+    linenoiseCompletions ctable = { 0, NULL };
+    if (lc == NULL) {
+        completionCallback(ls->buf,&ctable);
+        lc = &ctable;
+    }
+
+    /* Show the edited line with completion if possible, or just refresh. */
+    if (ls->completion_idx < lc->len) {
+        struct linenoiseState saved = *ls;
+        ls->len = ls->pos = strlen(lc->cvec[ls->completion_idx]);
+        ls->buf = lc->cvec[ls->completion_idx];
+        ls->fold_count = 0;
+        refreshLineWithFlags(ls,flags);
+        ls->len = saved.len;
+        ls->pos = saved.pos;
+        ls->buf = saved.buf;
+        ls->fold_count = saved.fold_count;
+    } else {
+        refreshLineWithFlags(ls,flags);
+    }
+
+    /* Free the completions table if needed. */
+    if (lc != &ctable) freeCompletions(&ctable);
+}
+
+/* This is an helper function for linenoiseEdit*() and is called when the
+ * user types the <tab> key in order to complete the string currently in the
+ * input.
+ *
+ * The state of the editing is encapsulated into the pointed linenoiseState
+ * structure as described in the structure definition.
+ *
+ * If the function returns non-zero, the caller should handle the
+ * returned value as a byte read from the standard input, and process
+ * it as usually: this basically means that the function may return a byte
+ * read from the termianl but not processed. Otherwise, if zero is returned,
+ * the input was consumed by the completeLine() function to navigate the
+ * possible completions, and the caller should read for the next characters
+ * from stdin. */
+static int completeLine(struct linenoiseState *ls, int keypressed) {
+    linenoiseCompletions lc = { 0, NULL };
+    int nwritten;
+    char c = keypressed;
+
+    completionCallback(ls->buf,&lc);
+    if (lc.len == 0) {
+        linenoiseBeep();
+        ls->in_completion = 0;
+        c = 0;
+    } else {
+        switch(c) {
+            case 9: /* tab */
+                if (ls->in_completion == 0) {
+                    ls->in_completion = 1;
+                    ls->completion_idx = 0;
+                } else {
+                    ls->completion_idx = (ls->completion_idx+1) % (lc.len+1);
+                    if (ls->completion_idx == lc.len) linenoiseBeep();
+                }
+                c = 0;
+                break;
+            case 27: /* escape */
+                /* Re-show original buffer */
+                if (ls->completion_idx < lc.len) refreshLine(ls);
+                ls->in_completion = 0;
+                c = 0;
+                break;
+            default:
+                /* Update buffer and return */
+                if (ls->completion_idx < lc.len) {
+                    nwritten = snprintf(ls->buf,ls->buflen,"%s",
+                        lc.cvec[ls->completion_idx]);
+                    ls->len = ls->pos = nwritten;
+                    linenoiseFoldClear(ls);
+                }
+                ls->in_completion = 0;
+                break;
+        }
+
+        /* Show completion or original buffer */
+        if (ls->in_completion && ls->completion_idx < lc.len) {
+            refreshLineWithCompletion(ls,&lc,REFRESH_ALL);
+        } else {
+            refreshLine(ls);
+        }
+    }
+
+    freeCompletions(&lc);
+    return c; /* Return last read character */
+}
+
+/* Register a callback function to be called for tab-completion. */
+void linenoiseSetCompletionCallback(linenoiseCompletionCallback *fn) {
+    completionCallback = fn;
+}
+
+/* Register a hits function to be called to show hits to the user at the
+ * right of the prompt. */
+void linenoiseSetHintsCallback(linenoiseHintsCallback *fn) {
+    hintsCallback = fn;
+}
+
+/* Register a function to free the hints returned by the hints callback
+ * registered with linenoiseSetHintsCallback(). */
+void linenoiseSetFreeHintsCallback(linenoiseFreeHintsCallback *fn) {
+    freeHintsCallback = fn;
+}
+
+/* This function is used by the callback function registered by the user
+ * in order to add completion options given the input string when the
+ * user typed <tab>. See the example.c source code for a very easy to
+ * understand example. */
+void linenoiseAddCompletion(linenoiseCompletions *lc, const char *str) {
+    size_t len = strlen(str);
+    char *copy, **cvec;
+
+    copy = malloc(len+1);
+    if (copy == NULL) return;
+    memcpy(copy,str,len+1);
+    cvec = realloc(lc->cvec,sizeof(char*)*(lc->len+1));
+    if (cvec == NULL) {
+        free(copy);
+        return;
+    }
+    lc->cvec = cvec;
+    lc->cvec[lc->len++] = copy;
 }
 
 /* =========================== Line editing ================================= */
@@ -952,7 +1108,7 @@ static void linenoiseFoldAdd(struct linenoiseState *l, size_t start, size_t end)
 }
 
 /* Clear all remembered fold ranges. */
-void linenoiseFoldClear(struct linenoiseState *l) {
+static void linenoiseFoldClear(struct linenoiseState *l) {
     l->fold_count = 0;
 }
 
@@ -1263,7 +1419,7 @@ static void refreshMultiLine(struct linenoiseState *l, int flags) {
 
 /* Calls the two low level functions refreshSingleLine() or
  * refreshMultiLine() according to the selected mode. */
-void linenoiseRefreshLineWithFlags(struct linenoiseState *l, int flags) {
+static void refreshLineWithFlags(struct linenoiseState *l, int flags) {
     if (mlmode)
         refreshMultiLine(l,flags);
     else
@@ -1271,8 +1427,8 @@ void linenoiseRefreshLineWithFlags(struct linenoiseState *l, int flags) {
 }
 
 /* Utility function to avoid specifying REFRESH_ALL all the times. */
-void linenoiseRefreshLine(struct linenoiseState *l) {
-    linenoiseRefreshLineWithFlags(l,REFRESH_ALL);
+static void refreshLine(struct linenoiseState *l) {
+    refreshLineWithFlags(l,REFRESH_ALL);
 }
 
 /* Hide the current line, when using the multiplexing API. */
@@ -1286,9 +1442,9 @@ void linenoiseHide(struct linenoiseState *l) {
 /* Show the current line, when using the multiplexing API. */
 void linenoiseShow(struct linenoiseState *l) {
     if (l->in_completion) {
-        linenoiseRefreshLineWithCompletion(l,NULL,REFRESH_WRITE);
+        refreshLineWithCompletion(l,NULL,REFRESH_WRITE);
     } else {
-        linenoiseRefreshLineWithFlags(l,REFRESH_WRITE);
+        refreshLineWithFlags(l,REFRESH_WRITE);
     }
 }
 
@@ -1372,10 +1528,10 @@ int linenoiseEditInsert(struct linenoiseState *l, const char *c, size_t clen) {
                 return 0;
             }
         }
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     } else {
         if (linenoiseEditInsertNoRefresh(l,c,clen) == -1) return 0;
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     }
     return 0;
 }
@@ -1384,7 +1540,7 @@ int linenoiseEditInsert(struct linenoiseState *l, const char *c, size_t clen) {
 void linenoiseEditMoveLeft(struct linenoiseState *l) {
     if (l->pos > 0) {
         l->pos -= linenoiseEditPrevLen(l, l->pos);
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     }
 }
 
@@ -1392,7 +1548,7 @@ void linenoiseEditMoveLeft(struct linenoiseState *l) {
 void linenoiseEditMoveRight(struct linenoiseState *l) {
     if (l->pos != l->len) {
         l->pos += linenoiseEditNextLen(l, l->pos);
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     }
 }
 
@@ -1400,7 +1556,7 @@ void linenoiseEditMoveRight(struct linenoiseState *l) {
 void linenoiseEditMoveHome(struct linenoiseState *l) {
     if (l->pos != 0) {
         l->pos = 0;
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     }
 }
 
@@ -1408,7 +1564,7 @@ void linenoiseEditMoveHome(struct linenoiseState *l) {
 void linenoiseEditMoveEnd(struct linenoiseState *l) {
     if (l->pos != l->len) {
         l->pos = l->len;
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     }
 }
 
@@ -1452,7 +1608,7 @@ void linenoiseEditHistoryNext(struct linenoiseState *l, int dir) {
          * so text typed after recall remains outside the folded range. */
         if (linenoiseBuildHistoryFold(l,&f))
             linenoiseFoldAdd(l,f.start,f.end);
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     }
 }
 
@@ -1466,7 +1622,7 @@ void linenoiseEditDelete(struct linenoiseState *l) {
         memmove(l->buf+l->pos, l->buf+l->pos+clen, l->len-l->pos-clen);
         l->len -= clen;
         l->buf[l->len] = '\0';
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     }
 }
 
@@ -1479,7 +1635,7 @@ void linenoiseEditBackspace(struct linenoiseState *l) {
         l->pos -= clen;
         l->len -= clen;
         l->buf[l->len] = '\0';
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     }
 }
 
@@ -1499,18 +1655,7 @@ void linenoiseEditDeletePrevWord(struct linenoiseState *l) {
     linenoiseAdjustFoldsAfterDelete(l,l->pos,diff);
     memmove(l->buf+l->pos, l->buf+old_pos, l->len-old_pos+1);
     l->len -= diff;
-    linenoiseRefreshLine(l);
-}
-
-struct linenoiseState *linenoiseCreate()
-{
-    /* Use calloc to get zeroed memory */ 
-    return calloc(1, sizeof(struct linenoiseState));
-}
-
-void linenoiseDestroy(struct linenoiseState *ls)
-{
-    free(ls);
+    refreshLine(l);
 }
 
 /* This function is part of the multiplexed API of Linenoise, that is used
@@ -1700,14 +1845,14 @@ static void linenoiseEditPaste(struct linenoiseState *l) {
             return;
         }
         linenoiseFoldAdd(l,start,start+len);
-        linenoiseRefreshLine(l);
+        refreshLine(l);
     } else {
         linenoiseEditInsert(l,buf,len);
     }
     free(buf);
 }
 
-const char *linenoiseEditMore = "If you see this, you are misusing the API: when linenoiseEditFeed() is called, if it returns linenoiseEditMore the user is yet editing the line. See the README file for more information.";
+char *linenoiseEditMore = "If you see this, you are misusing the API: when linenoiseEditFeed() is called, if it returns linenoiseEditMore the user is yet editing the line. See the README file for more information.";
 
 /* This function is part of the multiplexed API of linenoise, see the top
  * comment on linenoiseEditStart() for more information. Call this function
@@ -1727,7 +1872,7 @@ const char *linenoiseEditMore = "If you see this, you are misusing the API: when
  *
  * Some other errno: I/O error.
  */
-const char *linenoiseEditFeed(struct linenoiseState *l) {
+char *linenoiseEditFeed(struct linenoiseState *l) {
     /* Not a TTY, pass control to line reading without character
      * count limits. */
     if (!isatty(l->ifd) && !getenv("LINENOISE_ASSUME_TTY")) return linenoiseNoTTY();
@@ -1743,11 +1888,11 @@ const char *linenoiseEditFeed(struct linenoiseState *l) {
         return NULL;
     }
 
-    /* Only autocomplete when the callback is set. linenoiseCompleteLine()
+    /* Only autocomplete when the callback is set. completeLine()
      * returns the character to be handled next, or zero when the
      * key was consumed to navigate completions. */
-    if ((l->in_completion || c == TAB) && completionCallback != NULL) {
-        int retval = linenoiseCompleteLine(l,c);
+    if ((l->in_completion || c == 9 /* TAB */) && completionCallback != NULL) {
+        int retval = completeLine(l,c);
         /* Read next character when 0 */
         if (retval == 0) return linenoiseEditMore;
         c = retval;
@@ -1763,7 +1908,7 @@ const char *linenoiseEditFeed(struct linenoiseState *l) {
              * line as the user typed it after a newline. */
             linenoiseHintsCallback *hc = hintsCallback;
             hintsCallback = NULL;
-            linenoiseRefreshLine(l);
+            refreshLine(l);
             hintsCallback = hc;
         }
         return strdup(l->buf);
@@ -1802,7 +1947,7 @@ const char *linenoiseEditFeed(struct linenoiseState *l) {
             memmove(l->buf + prevstart + currlen, l->buf + prevstart, prevlen);
             memcpy(l->buf + prevstart, tmp, currlen);
             if (l->pos + currlen <= l->len) l->pos += currlen;
-            linenoiseRefreshLine(l);
+            refreshLine(l);
         }
         break;
     case CTRL_B:     /* ctrl-b */
@@ -1907,13 +2052,13 @@ const char *linenoiseEditFeed(struct linenoiseState *l) {
         l->buf[0] = '\0';
         l->pos = l->len = 0;
         linenoiseFoldClear(l);
-        linenoiseRefreshLine(l);
+        refreshLine(l);
         break;
     case CTRL_K: /* Ctrl+k, delete from current to end of line. */
         linenoiseAdjustFoldsAfterDelete(l,l->pos,l->len-l->pos);
         l->buf[l->pos] = '\0';
         l->len = l->pos;
-        linenoiseRefreshLine(l);
+        refreshLine(l);
         break;
     case CTRL_A: /* Ctrl+a, go to the start of the line */
         linenoiseEditMoveHome(l);
@@ -1923,7 +2068,7 @@ const char *linenoiseEditFeed(struct linenoiseState *l) {
         break;
     case CTRL_L: /* ctrl+l, clear screen */
         linenoiseClearScreen();
-        linenoiseRefreshLine(l);
+        refreshLine(l);
         break;
     case CTRL_W: /* ctrl+w, delete previous word */
         linenoiseEditDeletePrevWord(l);
@@ -1947,11 +2092,11 @@ void linenoiseEditStop(struct linenoiseState *l) {
  * the blocking linenoise API, wait for the user to complete the editing
  * and return the buffer. This wrapper owns l.buf, so it can let the edit
  * state grow it dynamically for large pasted input. */
-static const char *linenoiseBlockingEdit(int stdin_fd, int stdout_fd, const char *prompt)
+static char *linenoiseBlockingEdit(int stdin_fd, int stdout_fd, const char *prompt)
 {
     struct linenoiseState l;
     char *buf = malloc(LINENOISE_INITIAL_BUFLEN);
-    const char *res;
+    char *res;
 
     if (buf == NULL) {
         errno = ENOMEM;
@@ -2056,7 +2201,7 @@ static char *linenoiseNoTTY(void) {
  * for a blacklist of stupid terminals, and later either calls the line
  * editing function or uses a simple line reader so that you will be able
  * to type something even in the most desperate of the conditions. */
-const char *linenoise(const char *prompt) {
+char *linenoise(const char *prompt) {
     if (!isatty(STDIN_FILENO) && !getenv("LINENOISE_ASSUME_TTY")) {
         /* Not a tty: read from file / pipe. In this mode we don't want any
          * limit to the line size, so we call a function to handle that. */
@@ -2086,9 +2231,9 @@ const char *linenoise(const char *prompt) {
  * the linenoise returned buffer is freed with the same allocator it was
  * created with. Useful when the main program is using an alternative
  * allocator. */
-void linenoiseFree(const char *ptr) {
+void linenoiseFree(void *ptr) {
     if (ptr == linenoiseEditMore) return; // Protect from API misuse.
-    free((void *)ptr);
+    free(ptr);
 }
 
 /* ================================ History ================================= */

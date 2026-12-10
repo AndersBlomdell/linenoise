@@ -73,7 +73,7 @@ int linenoiseCompleteLine(struct linenoiseState *ls, int keypressed) {
 
     completionCallback(ls->buf,&lc);
     if (lc.len == 0) {
-        linenoiseBeep();
+        linenoiseBeep(ls);
         ls->in_completion = 0;
         c = 0;
     } else {
@@ -84,7 +84,7 @@ int linenoiseCompleteLine(struct linenoiseState *ls, int keypressed) {
                     ls->completion_idx = 0;
                 } else {
                     ls->completion_idx = (ls->completion_idx+1) % (lc.len+1);
-                    if (ls->completion_idx == lc.len) linenoiseBeep();
+                    if (ls->completion_idx == lc.len) linenoiseBeep(ls);
                 }
                 c = 0;
                 break;

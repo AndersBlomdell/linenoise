@@ -44,7 +44,9 @@ extern "C" {
 #endif
 
 #include <stddef.h> /* For size_t. */
-#include "linenoise-internal.h"
+#include "linenoise-core.h"
+
+#define PASTE_FOLD_CONTEXT 8                // Context chars kept around genericfolds.
 
 #define LINENOISE_MAX_FOLDS 16
 #define REFRESH_CLEAN (1<<0)    // Clean the old prompt from the screen
@@ -55,6 +57,40 @@ extern "C" {
  * We pass this state to functions implementing specific editing
  * functionalities. */
 struct linenoiseState {
+    /* State machine */
+    enum linenoiseCurrentState {
+        IDLE,
+        READ_START,
+        UTF8,
+        ESCAPE,
+        ESCAPE_CSI,
+        ESCAPE_PAR,
+        ESCAPE_INT,
+        READ_DONE,
+        WRITE_START,
+        WRITE_DONE,
+        RESULT,
+        EXIT
+    } state;
+    struct linenoiseReaderWriter reader_writer;
+    uint16_t readahead;
+    struct {
+        uint8_t buf[4];
+        int pos;
+        int length;
+    } code_point;
+    struct {
+        uint8_t buf[20];
+        int pos;
+        int length;
+    } command;
+    struct {
+        uint8_t buf[100]; /* TODO: make this resizable? */
+        int pos;
+        int length;
+    } write;
+
+    /* TODO: Original stuff */
     int in_completion;  /* The user pressed TAB and we are now in completion
                          * mode, so input is handled by completeLine(). */
     size_t completion_idx; /* Index of next completion to propose. */
@@ -77,20 +113,36 @@ struct linenoiseState {
     size_t fold_end[LINENOISE_MAX_FOLDS];   /* Folded range end offsets. */
 };
 
+/* A fold is a display-only replacement for a range in l->buf. The edited
+ * buffer always keeps the real bytes; refresh code asks linenoiseRenderBuffer()
+ * for a temporary printable version plus the cursor position inside it. */
+struct linenoiseFold {
+    size_t start;
+    size_t end;
+    char display[64];
+    size_t displaylen;
+};
+
 /* TODO: remove check begin */
+struct linenoiseCompletions;
 int linenoiseCompleteLine(struct linenoiseState *ls, int keypressed);
-extern linenoiseHintsCallback *hintsCallback;
-extern linenoiseFreeHintsCallback *freeHintsCallback;
-extern linenoiseCompletionCallback *completionCallback;
-void linenoiseRefreshLineWithCompletion(struct linenoiseState *ls, linenoiseCompletions *lc, int flags);
-void linenoiseBeep(void);
+void linenoiseRefreshLineWithCompletion(struct linenoiseState *ls, struct linenoiseCompletions *lc, int flags);
+void linenoiseBeep(struct linenoiseState *);
 void linenoiseRefreshLineWithFlags(struct linenoiseState *l, int flags);
 void linenoiseRefreshLine(struct linenoiseState *l);
 void linenoiseFoldClear(struct linenoiseState *l);
+char *linenoiseReadLine(FILE *fp, int *err);
+int linenoiseEditGrow(struct linenoiseState *l, size_t needed);
+void linenoiseFoldSetRenderedText(struct linenoiseFold *f, const char *buf);
+void linenoiseFoldAdd(struct linenoiseState *l, size_t start, size_t end);
+int linenoiseGetMaskMode(void);
+int linenoiseShouldFoldText(const char *buf, size_t len);
+int linenoiseBuildHistoryFold(struct linenoiseState *l, struct linenoiseFold *f);
+void linenoiseDisableRawMode(int fd);
 /* TODO: remove check end */
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* __LINENOISE_H */
+#endif /* __LINENOISE_INTERNAL_H */
