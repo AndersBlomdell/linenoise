@@ -56,7 +56,7 @@ extern const char *linenoiseEditMore;
 struct linenoiseState;
 struct linenoiseCondition;
 struct linenoiseReaderWriterContext;
-                                                                                 
+
 typedef int (linenoiseReadCharsUntil)(
     struct linenoiseReaderWriterContext *context,
     uint8_t *buf,
@@ -103,28 +103,14 @@ struct linenoiseState *linenoiseCreate(struct linenoiseCreate);
 const char *linenoiseEditUntil(struct linenoiseState *,
                                struct linenoiseCondition *);
 void linenoiseDestroy(struct linenoiseState *);
-int linenoiseEditStart(struct linenoiseState *l, int stdin_fd, int stdout_fd, char *buf, size_t buflen, const char *prompt);
-const char *linenoiseEditFeed(struct linenoiseState *l);
-void linenoiseEditStop(struct linenoiseState *l);
-void linenoiseHide(struct linenoiseState *l);
-void linenoiseShow(struct linenoiseState *l);
-
-/* Blocking API. */
-const char *linenoise(const char *prompt);
-void linenoiseFree(const char *ptr);
-
-/* History API. */
-int linenoiseHistoryAdd(const char *line);
-int linenoiseHistorySetMaxLen(int len);
-int linenoiseHistorySave(const char *filename);
-int linenoiseHistoryLoad(const char *filename);
+void linenoiseHide(struct linenoiseState *); /* TODO: do we need this */
+void linenoiseShow(struct linenoiseState *); /* TODO: do we need this */
 
 /* Other utilities. */
-void linenoiseClearScreen(struct linenoiseState *l);
-void linenoiseSetMultiLine(int ml);
-void linenoisePrintKeyCodes(void);
-void linenoiseMaskModeEnable(void);
-void linenoiseMaskModeDisable(void);
+void linenoiseClearScreen(struct linenoiseState *);
+void linenoiseSetMultiLine(struct linenoiseState *, int);
+void linenoiseMaskModeEnable(struct linenoiseState *);
+void linenoiseMaskModeDisable(struct linenoiseState *);
 
 #ifdef __cplusplus
 }

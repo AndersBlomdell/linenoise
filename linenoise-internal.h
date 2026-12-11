@@ -95,6 +95,8 @@ struct linenoiseState {
     struct linenoiseBuffer write;
     int bracketed_paste; /* ANSI bracketed paste, commands are ignored */ 
     int brack_start;
+    int maskmode; /* Show "***" instead of input. For passwords. */
+    int mlmode;  /* Multi line mode. Default is single line. */
     
     /* TODO: Original stuff */
     int in_completion;  /* The user pressed TAB and we are now in completion
@@ -140,7 +142,6 @@ void linenoiseFoldClear(struct linenoiseState *l);
 int linenoiseEditGrow(struct linenoiseState *l, size_t needed);
 void linenoiseFoldSetRenderedText(struct linenoiseFold *f, const char *buf);
 void linenoiseFoldAdd(struct linenoiseState *l, size_t start, size_t end);
-int linenoiseGetMaskMode(void);
 int linenoiseShouldFoldText(const char *buf, size_t len);
 int linenoiseBuildHistoryFold(struct linenoiseState *l, struct linenoiseFold *f);
 /* TODO: remove check end */

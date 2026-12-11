@@ -3,6 +3,7 @@
 #include <string.h>
 #include <sys/select.h>
 #include "linenoise-core.h"
+#include "linenoise-keycodes.h"
 #include "linenoise-posix.h"
 
 void completion(const char *buf, linenoiseCompletions *lc) {
@@ -29,13 +30,14 @@ int main(int argc, char **argv) {
     char rbuf[400];
     char wbuf[400];
     (void) async;
+    int multiline = 0;
     
     /* Parse options, with --multiline we enable multi line editing. */
     while(argc > 1) {
         argc--;
         argv++;
         if (!strcmp(*argv,"--multiline")) {
-            linenoiseSetMultiLine(1);
+            multiline = 1;
             printf("Multi-line mode enabled.\n");
         } else if (!strcmp(*argv,"--keycodes")) {
             linenoisePrintKeyCodes();
@@ -75,7 +77,8 @@ int main(int argc, char **argv) {
                     .input=stdin,
                     .output=stdout}),
         });
-    
+    linenoiseSetMultiLine(ls, multiline);
+
     for (;;) {
         line = linenoiseEditUntil(ls, NULL);
         //fprintf(stderr, "GOT: %p\n", line);
@@ -95,9 +98,9 @@ int main(int argc, char **argv) {
                 int len = atoi(line+11);
                 linenoiseHistorySetMaxLen(len);
             } else if (!strncmp(line, "/mask", 5)) {
-                linenoiseMaskModeEnable();
+                linenoiseMaskModeEnable(ls);
             } else if (!strncmp(line, "/unmask", 7)) {
-                linenoiseMaskModeDisable();
+                linenoiseMaskModeDisable(ls);
             } else if (line[0] == '/') {
                 printf("Unreconized command: %s\n", line);
             }

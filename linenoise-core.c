@@ -132,9 +132,6 @@
 #define PASTE_FOLD_THRESHOLD 200            // Min bytes to fold a single-line paste.
 #define PASTE_MAX_BYTES LINENOISE_MAX_LINE
 
-static int maskmode = 0; /* Show "***" instead of input. For passwords. */
-static int mlmode = 0;  /* Multi line mode. Default is single line. */
-
 /* =========================== UTF-8 support ================================ */
 
 /* Decode a UTF-8 sequence starting at 's' into a Unicode codepoint.
@@ -496,23 +493,22 @@ int linenoiseWrite(struct linenoiseState *ls, const void *buf, size_t count)
  * the user is typing, the terminal will just display a corresponding
  * number of asterisks, like "****". This is useful for passwords and other
  * secrets that should not be displayed. */
-int linenoiseGetMaskMode(void) {
-    return maskmode;
+int linenoiseGetMaskMode(struct linenoiseState *ls) {
+    return ls->maskmode;
 }
 
-
-void linenoiseMaskModeEnable(void) {
-    maskmode = 1;
+void linenoiseMaskModeEnable(struct linenoiseState *ls) {
+    ls->maskmode = 1;
 }
 
 /* Disable mask mode. */
-void linenoiseMaskModeDisable(void) {
-    maskmode = 0;
+void linenoiseMaskModeDisable(struct linenoiseState *ls) {
+    ls->maskmode = 0;
 }
 
 /* Set if to use or not the multi line mode. */
-void linenoiseSetMultiLine(int ml) {
-    mlmode = ml;
+void linenoiseSetMultiLine(struct linenoiseState *ls, int ml) {
+    ls->mlmode = ml;
 }
 
 /* Clear the screen. Used to handle ctrl+l */
@@ -570,7 +566,7 @@ struct linenoiseFolds {
  * contains newlines. */
 int linenoiseBuildHistoryFold(struct linenoiseState *l, struct linenoiseFold *f) {
     f->start = f->end = f->displaylen = 0;
-    if (l->len == 0 || linenoiseGetMaskMode()) return 0;
+    if (l->len == 0 || l->maskmode) return 0;
     if (!linenoiseShouldFoldText(l->buf,l->len)) return 0;
 
     f->start = 0;
@@ -647,7 +643,7 @@ static int linenoiseGetRenderFolds(struct linenoiseState *l, struct linenoiseFol
     int j;
 
     fs->count = 0;
-    if (l->len == 0 || maskmode) return 0;
+    if (l->len == 0 || l->maskmode) return 0;
 
     for (j = 0; j < l->fold_count; j++) {
         struct linenoiseFold *f;
@@ -943,7 +939,7 @@ static void refreshSingleLine(struct linenoiseState *l, int flags) {
     if (flags & REFRESH_WRITE) {
         /* Write the prompt and the current buffer content */
         abAppend(&ab,l->prompt,l->plen);
-        if (maskmode == 1) {
+        if (l->maskmode == 1) {
             /* In mask mode, we output one '*' per UTF-8 character, not byte */
             size_t i = 0;
             while (i < len) {
@@ -1028,7 +1024,7 @@ static void refreshMultiLine(struct linenoiseState *l, int flags) {
     if (flags & REFRESH_WRITE) {
         /* Write the prompt and the current buffer content */
         abAppend(&ab,l->prompt,l->plen);
-        if (maskmode == 1) {
+        if (l->maskmode == 1) {
             /* In mask mode, output one '*' per UTF-8 character, not byte */
             size_t i = 0;
             while (i < render_len) {
@@ -1078,7 +1074,7 @@ static void refreshMultiLine(struct linenoiseState *l, int flags) {
 
     if (linenoiseWrite(l,ab.b,ab.len) == -1) {
         /* Can't recover from write error. */
-    } 
+    }
     abFree(&ab);
     free(render);
 }
@@ -1086,7 +1082,7 @@ static void refreshMultiLine(struct linenoiseState *l, int flags) {
 /* Calls the two low level functions refreshSingleLine() or
  * refreshMultiLine() according to the selected mode. */
 void linenoiseRefreshLineWithFlags(struct linenoiseState *l, int flags) {
-    if (mlmode)
+    if (l->mlmode)
         refreshMultiLine(l,flags);
     else
         refreshSingleLine(l,flags);
@@ -1099,7 +1095,7 @@ void linenoiseRefreshLine(struct linenoiseState *l) {
 
 /* Hide the current line, when using the multiplexing API. */
 void linenoiseHide(struct linenoiseState *l) {
-    if (mlmode)
+    if (l->mlmode)
         refreshMultiLine(l,REFRESH_CLEAN);
     else
         refreshSingleLine(l,REFRESH_CLEAN);
@@ -1179,14 +1175,14 @@ int linenoiseEditInsert(struct linenoiseState *l, const char *c, size_t clen) {
                              memchr(c, '\r', clen) != NULL;
 
         if (linenoiseEditInsertNoRefresh(l,c,clen) == -1) return 0;
-        if (!needs_refresh && !mlmode && !hintsCallback &&
-            (maskmode || l->fold_count == 0))
+        if (!needs_refresh && !l->mlmode && !hintsCallback &&
+            (l->maskmode || l->fold_count == 0))
         {
             size_t bufwidth = utf8StrWidth(l->buf,l->len);
             if (utf8StrWidth(l->prompt,l->plen)+bufwidth < l->cols) {
                 /* Avoid a full update of the line in the trivial case:
                  * single-width char, no hints, fits in one line. */
-                if (maskmode == 1) {
+                if (l->maskmode == 1) {
                     if (linenoiseWrite(l,"*",1) == -1) return -1;
                 } else {
                     if (linenoiseWrite(l,c,clen) == -1) return -1;
@@ -1354,7 +1350,7 @@ static void consume_char(struct linenoiseState *ls, uint8_t ch)
                 state = READ_DONE;
             }
             break;
-        }        
+        } 
 
         /* UTF8 handling */
         if (state == UTF8) {
@@ -1394,10 +1390,10 @@ static void consume_char(struct linenoiseState *ls, uint8_t ch)
             } else if (0x40 <= ch && ch <= 0x7e) {
                 /* Final byte, range 0x40–0x7E, ASCII
                  *   '@' 'A' – 'Z' '[' '\' ']' '^' '_' '`' 'a' – 'z'
-                 *   '{' '|' '}' '~'*/                
+                 *   '{' '|' '}' '~'*/
                 ls->command.buf[ls->command.pos] = 0;
                 state = READ_DONE;
-            } else if (state == ESCAPE && ls->command.pos == 2) {        
+            } else if (state == ESCAPE && ls->command.pos == 2) {
                 /* Bare escape, save current ch as readahed */
                 ls->readahead = 0x1000 | ch;
                 ls->command.buf[ls->command.pos] = 0;
@@ -1410,7 +1406,7 @@ static void consume_char(struct linenoiseState *ls, uint8_t ch)
             }
             break;
         }
-        
+
         consume_error("Unhandled character/state", ch, state);
     }
     ls->state = state;
@@ -1476,7 +1472,7 @@ int handle_command(struct linenoiseState *ls)
                 DEBUG(stderr, "HISTORYLEN %d\n", linenoise_history_len);
                 free(linenoise_history[linenoise_history_len]);
             }
-            if (mlmode) linenoiseEditMoveEnd(ls);
+            if (ls->mlmode) linenoiseEditMoveEnd(ls);
             if (hintsCallback) {
                 /* Force a refresh without hints to leave the previous
                  * line as the user typed it after a newline. */
@@ -1495,7 +1491,7 @@ int handle_command(struct linenoiseState *ls)
         } break;
         case BACKSPACE:
         case CTRL_H: {
-            linenoiseEditBackspace(ls);          
+            linenoiseEditBackspace(ls);
         } break;
         case CTRL_D: {
             /* ctrl-d, remove char at right of cursor, or if the
@@ -1604,7 +1600,7 @@ int handle_command(struct linenoiseState *ls)
              } break;
           }
           if (ls->command.buf[1] >= '0' && ls->command.buf[1] <= '9') {
-          }    
+          }
       } break;
       case CTRL_U: {
           /* Ctrl+u, delete the whole line. */
