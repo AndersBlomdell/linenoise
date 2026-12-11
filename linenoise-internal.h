@@ -94,6 +94,7 @@ struct linenoiseState {
     } command;
     struct linenoiseBuffer write;
     int bracketed_paste; /* ANSI bracketed paste, commands are ignored */ 
+    int brack_start;
     
     /* TODO: Original stuff */
     int in_completion;  /* The user pressed TAB and we are now in completion

@@ -1448,27 +1448,22 @@ int handle_command(struct linenoiseState *ls)
         /* Special handling in bracketed paste */
         if (ls->command.buf[0] == CTRL_C) {
             ls->bracketed_paste = 0;
+            errno = EAGAIN;
+            ls->state = EXIT;
         } else if (memcmp(ls->command.buf, "\x9b" "201~", 5) == 0) {
+            //linenoiseFoldClear(ls);
+            if (linenoiseShouldFoldText(ls->buf, ls->pos)) {
+                DEBUG(stderr, "FOLD\n");
+                linenoiseFoldAdd(ls, ls->brack_start, ls->pos);
+            }
+            linenoiseRefreshLine(ls);
             ls->bracketed_paste = 0;
-        } else if (ls->command.buf[0] == 0x0d) {
+        } else if (ls->command.buf[0] == 0x0d || ls->command.buf[0] == 0x0a) {
             /* Insert a newline */
             DEBUG(stderr, "Bracketed %d\n", ls->bracketed_paste);
             linenoiseEditInsertNoRefresh(ls, "\n", 1);
-        } else {
-            DEBUG(stderr, "IGNORED\n");
-            goto out;
         }
-        if (ls->bracketed_paste) {
-            DEBUG(stderr, "IGNORED\n");
-            goto out;
-        } else {
-            DEBUG(stderr, "REFRESHED\n");
-            linenoiseFoldClear(ls);
-            if (linenoiseShouldFoldText(ls->buf, ls->pos)) {
-                linenoiseFoldAdd(ls, 15, ls->pos-15);
-            }
-            linenoiseRefreshLine(ls);
-        }
+        goto out;
     }
     switch (ls->command.buf[0]) {
         case TAB: {
@@ -1563,8 +1558,8 @@ int handle_command(struct linenoiseState *ls)
       case CSI: {
           char final = ls->command.buf[ls->command.pos-1];
           DEBUG(stderr, "CSI %s %d\n",
-                  &ls->command.buf[1], ls->command.pos);
-         switch (final) {
+                &ls->command.buf[1], ls->command.pos);
+          switch (final) {
              case 'A': { /* Up */
                  linenoiseEditHistoryNext(ls, LINENOISE_HISTORY_PREV);
              } break;
@@ -1583,12 +1578,12 @@ int handle_command(struct linenoiseState *ls)
              case 'F': { /* End*/
                  linenoiseEditMoveEnd(ls);
              } break;
-             case 'R': { /* End*/
-                 int rows;
-                 int columns;
+             case 'R': { /* Cursor position */
+                 int row;
+                 int column;
                  if (sscanf((char *)ls->command.buf, "\x9b%d;%dR",
-                            &rows, &columns) == 2) {
-                     ls->cols = columns;
+                            &row, &column) == 2) {
+                     ls->cols = column + 1;
                  }
              } break;
              case '~': {
@@ -1597,7 +1592,7 @@ int handle_command(struct linenoiseState *ls)
                  } else if (ls->command.pos == 5 &&
                             memcmp(&ls->command.buf[1],"200",3) == 0) {
                      ls->bracketed_paste = 1;
-                     //linenoiseEditPaste(ls);
+                     ls->brack_start = ls->pos;
                  } else {
                      DEBUG(stderr, "Unknown CSI %*s\n",
                              ls->command.pos, &ls->command.buf[1]);
@@ -1678,11 +1673,11 @@ static void linenoiseEnter(struct linenoiseState *ls)
     //rw->writer(rw->context, (uint8_t*)"\x1b[999D", 6, NULL);
     linenoiseWrite(ls,
                    "\r"        /* Start of line */
-                   "\x1b" "7"  /* Save cursor */
+                   "\x1b[s"    /* Save cursor */
                    "\x1b[999C" /* Move cursor to column 999 */
                    "\x1b[6n"   /* Send cursor position */
-                   "\x1b" "8", /* restore cursor */
-                   15);
+                   "\x1b[u", /* restore cursor */
+                   17);
         linenoiseWrite(ls, ls->prompt, ls->plen);
 }
 
