@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
 #include "linenoise-internal.h"
 #include "linenoise-history.h"
 
@@ -13,6 +14,48 @@
 static int history_max_len = LINENOISE_DEFAULT_HISTORY_MAX_LEN;
 int linenoise_history_len = 0;
 char **linenoise_history = NULL;
+
+/* Read a newline-terminated record from fp with no fixed-size stack buffer.
+ * Used for non-tty input, unsupported terminals, and history loading. */
+static char *linenoiseReadLine(FILE *fp, int *err) {
+    char *line = NULL;
+    size_t len = 0, cap = 0;
+
+    if (err) *err = 0;
+
+    while(1) {
+        if (len+1 >= cap) {
+            size_t newcap = cap ? cap*2 : 16;
+            char *oldval = line;
+            if (newcap <= cap) {
+                free(line);
+                if (err) *err = 1;
+                errno = ENOMEM;
+                return NULL;
+            }
+            line = realloc(line,newcap);
+            if (line == NULL) {
+                if (oldval) free(oldval);
+                if (err) *err = 1;
+                return NULL;
+            }
+            cap = newcap;
+        }
+        int c = fgetc(fp);
+        if (c == EOF || c == '\n') {
+            if (c == EOF && len == 0) {
+                free(line);
+                return NULL;
+            } else {
+                line[len] = '\0';
+                return line;
+            }
+        } else {
+            line[len] = c;
+            len++;
+        }
+    }
+}
 
 /* Free the history, but does not reset it. Only used when we have to
  * exit() to avoid memory leaks are reported by valgrind & co. */
@@ -28,7 +71,6 @@ static void freeHistory(void) {
 
 /* At exit we'll try to fix the terminal to the initial conditions. */
 void linenoiseHistoryAtExit(void) {
-    linenoiseDisableRawMode(STDIN_FILENO);
     freeHistory();
 }
 

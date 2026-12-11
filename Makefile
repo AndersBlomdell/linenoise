@@ -1,11 +1,12 @@
 LINENOISE_NEW_C=linenoise-core.c linenoise-completions.c linenoise-history.c \
-                linenoise-posix.c
-LINENOISE_NEWH=linenoise-core.h linenoise-completions.h linenoise-history.h \
-	    linenoise-internal.h
+                linenoise-posix.c linenoise-keycodes.c
+LINENOISE_NEW_H=linenoise-core.h linenoise-completions.h linenoise-history.h \
+	        linenoise-internal.h linenoise-keycodes.h
 LINENOISE_C=linenoise.c
 LINENOISE_H=linenoise.h
 
 all: linenoise-example-new linenoise-example linenoise-test
+	echo $(LINENOISE_NEW_H) $(LINENOISE_NEW_C)
 
 linenoise-example-new: $(LINENOISE_NEW_H) $(LINENOISE_NEW_C) \
 		       example-new.c

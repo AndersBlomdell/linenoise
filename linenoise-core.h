@@ -1,4 +1,4 @@
-/* linenoise.h -- VERSION 1.0
+/* linenoise-core.h -- VERSION 1.0
  *
  * Guerrilla line editing library against the idea that a line editing lib
  * needs to be 20,000 lines of C code.
@@ -36,8 +36,8 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#ifndef __LINENOISE_H
-#define __LINENOISE_H
+#ifndef __LINENOISE_CORE_H
+#define __LINENOISE_CORE_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -85,11 +85,19 @@ struct linenoiseReaderWriter {
 
 /* Non blocking API. */
 struct linenoiseCreate {
-    struct linenoiseReaderWriter readerWriter;
-    char *buf;
-    size_t bufsize;
     const char *prompt;
     int columns;
+    /* Pass EITHER read_buffer and read_buffer_length
+     * OR read_buffer_length_max */
+    char *read_buffer;
+    size_t read_buffer_length;
+    size_t read_buffer_length_max;
+    /* Pass EITHER write_buffer and write_buffer_length
+     * OR write_buffer_length_max */
+    char *write_buffer;
+    size_t write_buffer_length;
+    size_t write_buffer_length_max;
+    struct linenoiseReaderWriter readerWriter;
 };
 struct linenoiseState *linenoiseCreate(struct linenoiseCreate);
 const char *linenoiseEditUntil(struct linenoiseState *,
@@ -112,7 +120,7 @@ int linenoiseHistorySave(const char *filename);
 int linenoiseHistoryLoad(const char *filename);
 
 /* Other utilities. */
-void linenoiseClearScreen(void);
+void linenoiseClearScreen(struct linenoiseState *l);
 void linenoiseSetMultiLine(int ml);
 void linenoisePrintKeyCodes(void);
 void linenoiseMaskModeEnable(void);

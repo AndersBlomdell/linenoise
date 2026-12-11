@@ -44,7 +44,7 @@ extern "C" {
 #endif
 
 #include <stddef.h> /* For size_t. */
-#include "linenoise.h"
+#include "linenoise-core.h"
 
 #define LINENOISE_HISTORY_NEXT 0
 #define LINENOISE_HISTORY_PREV 1

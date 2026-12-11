@@ -2,3 +2,7 @@ linenoise-example
 linenoise-test
 *.dSYM
 history.txt
+# Local additions
+linenoise-example-new
+*~
+.dir-locals.el

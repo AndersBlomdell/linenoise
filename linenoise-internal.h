@@ -53,11 +53,19 @@ extern "C" {
 #define REFRESH_WRITE (1<<1)    // Rewrite the prompt on the screen.
 #define REFRESH_ALL (REFRESH_CLEAN|REFRESH_WRITE) // Do both.
 
+struct linenoiseBuffer {
+    uint8_t *buf;
+    int start;
+    int end;
+    int length;
+    int length_max;
+};
+
 /* The linenoiseState structure represents the state during line editing.
  * We pass this state to functions implementing specific editing
  * functionalities. */
 struct linenoiseState {
-    /* State machine */
+    /* Read state machine */
     enum linenoiseCurrentState {
         IDLE,
         READ_START,
@@ -84,12 +92,9 @@ struct linenoiseState {
         int pos;
         int length;
     } command;
-    struct {
-        uint8_t buf[100]; /* TODO: make this resizable? */
-        int pos;
-        int length;
-    } write;
-
+    struct linenoiseBuffer write;
+    int bracketed_paste; /* ANSI bracketed paste, commands are ignored */ 
+    
     /* TODO: Original stuff */
     int in_completion;  /* The user pressed TAB and we are now in completion
                          * mode, so input is handled by completeLine(). */
@@ -131,14 +136,12 @@ void linenoiseBeep(struct linenoiseState *);
 void linenoiseRefreshLineWithFlags(struct linenoiseState *l, int flags);
 void linenoiseRefreshLine(struct linenoiseState *l);
 void linenoiseFoldClear(struct linenoiseState *l);
-char *linenoiseReadLine(FILE *fp, int *err);
 int linenoiseEditGrow(struct linenoiseState *l, size_t needed);
 void linenoiseFoldSetRenderedText(struct linenoiseFold *f, const char *buf);
 void linenoiseFoldAdd(struct linenoiseState *l, size_t start, size_t end);
 int linenoiseGetMaskMode(void);
 int linenoiseShouldFoldText(const char *buf, size_t len);
 int linenoiseBuildHistoryFold(struct linenoiseState *l, struct linenoiseFold *f);
-void linenoiseDisableRawMode(int fd);
 /* TODO: remove check end */
 
 #ifdef __cplusplus

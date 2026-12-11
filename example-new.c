@@ -26,7 +26,8 @@ int main(int argc, char **argv) {
     char *prgname = argv[0];
     int async = 0;
     const char *prompt = "hello> ";
-    char buf[400];
+    char rbuf[400];
+    char wbuf[400];
     (void) async;
     
     /* Parse options, with --multiline we enable multi line editing. */
@@ -63,24 +64,26 @@ int main(int argc, char **argv) {
 
     struct linenoiseState *ls = linenoiseCreate(
         (struct linenoiseCreate) {
+            .prompt=prompt,
+            .columns=80,
+            .read_buffer=rbuf,
+            .read_buffer_length=sizeof(rbuf),
+            .write_buffer=wbuf,
+            .write_buffer_length=sizeof(wbuf),
             .readerWriter=linenoisePosixReaderWriter(
                 (struct linenoisePosixReaderWriter) {
                     .input=stdin,
                     .output=stdout}),
-            .buf=buf,
-            .bufsize=sizeof(buf),
-            .prompt=prompt,
-            .columns=80});
+        });
     
-    while(1) {
+    for (;;) {
         line = linenoiseEditUntil(ls, NULL);
-        fprintf(stderr, "GOT: %p\n", line);
+        //fprintf(stderr, "GOT: %p\n", line);
         if (line == NULL) break;
         // linenoiseHide(ls);
         // printf("Async output %d.\n", counter++);
         // linenoiseShow(ls);
         if (line != linenoiseEditMore) {
-            linenoiseEditStop(ls);
             if (line == NULL) break;
             /* Do something with the string. */
             if (line[0] != '\0' && line[0] != '/') {
@@ -100,7 +103,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    fprintf(stderr, "DONE: %p\n", line);
+    //fprintf(stderr, "DONE: %p\n", line);
     linenoiseDestroy(ls);
     return 0;
 }

@@ -115,7 +115,7 @@ static int linenoisePosixWriter(
           poll(fds, 1, */
     }
     int err = write(fd, buf, count);
-    fprintf(stderr, "Wrote %d %s -> %d\n", count, buf, err);
+    //fprintf(stderr, "Wrote %d %s -> %d\n", count, buf, err);
     return err;
 }
 
@@ -123,9 +123,10 @@ static void linenoisePosixCreate(
     struct linenoiseReaderWriterContext *context,
     struct linenoiseState *ls)
 {
+    (void)ls;
     int fd = fileno(context->input);
         
-    fprintf(stderr, "\r%s %p %p)\n", __FUNCTION__, context, ls);
+    //fprintf(stderr, "\r%s %p %p)\n", __FUNCTION__, context, ls);
     /* Test mode: when LINENOISE_ASSUME_TTY is set, skip terminal setup.
      * This allows testing via pipes without a real terminal. */
     context->termios.in_use = 0;
@@ -156,8 +157,9 @@ static void linenoisePosixDestroy(
     struct linenoiseState *ls)
 {
     int fd = fileno(context->input);
+    (void)ls;
 
-    fprintf(stderr, "\r%s %p %p)\n", __FUNCTION__, context, ls);
+    //fprintf(stderr, "\r%s %p %p)\n", __FUNCTION__, context, ls);
     if (context->termios.in_use) {
         tcsetattr(fd,TCSAFLUSH,&context->termios.orig);
         /* Leave bracketed paste mode when leaving raw mode. */
@@ -170,8 +172,9 @@ static void linenoisePosixEnter(
     struct linenoiseState *ls)
 {
     int fd = fileno(context->input);
+    (void)ls;
 
-    fprintf(stderr, "\r%s %p %p)\n", __FUNCTION__, context, ls);
+    //fprintf(stderr, "\r%s %p %p)\n", __FUNCTION__, context, ls);
     if (context->termios.in_use) {
         tcsetattr(fd,TCSAFLUSH,&context->termios.raw);
         /* Ask the terminal to wrap paste input between ESC[200~ and ESC[201~. */
@@ -184,8 +187,8 @@ static void linenoisePosixLeave(
     struct linenoiseState *ls)
 {
     int fd = fileno(context->input);
-
-    fprintf(stderr, "\r%s %p %p)\n", __FUNCTION__, context, ls);
+    (void)ls;
+    //fprintf(stderr, "\r%s %p %p)\n", __FUNCTION__, context, ls);
     if (context->termios.in_use) {
         tcsetattr(fd,TCSAFLUSH,&context->termios.orig);
         /* Leave bracketed paste mode when leaving raw mode. */
