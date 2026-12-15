@@ -104,7 +104,7 @@
  */
 
 /* Debugging macro. */
-#if 0
+#if 1
 #define DEBUG(...) fprintf(__VA_ARGS__)
 #else
 #define DEBUG(...)
@@ -485,10 +485,29 @@ int linenoiseWrite(struct linenoiseState *ls, const void *buf, size_t count)
     struct linenoiseReaderWriter *rw = &ls->reader_writer;
     DEBUG(stderr, "WRITE %ld @%d\n", count, ls->write.end);
     /* TODO: put this in statemachine write buffer */
-    int result = rw->writer(rw->context, buf, count, NULL);
-    ls->write.end += count;
-    return result;
+    ls->write.end += rw->writer(rw->context, buf, count, NULL);
+    return count;
 }
+
+int linenoiseWriteText(struct linenoiseState *ls, const void *buf, size_t count)
+{
+    struct linenoiseReaderWriter *rw = &ls->reader_writer;
+    DEBUG(stderr, "WRITE %ld @%d\n", count, ls->write.end);
+    /* TODO: put this in statemachine write buffer */
+    for (size_t i = 0 ; i < count ; i++) {
+        int err = 0;
+        if (((uint8_t *)buf)[i] == 0x0d) {
+            uint8_t NL[] = "\x1b[7m\xe2\x90\xa4\x1b[0m";
+            int err = rw->writer(rw->context, (char *)NL, strlen(NL), NULL);
+            ls->write.end += err;
+        } else {
+            err = rw->writer(rw->context, buf+i, 1, NULL);
+            ls->write.end += err;
+        }
+    }
+    return count;
+}
+
 /* Enable "mask mode". When it is enabled, instead of the input that
  * the user is typing, the terminal will just display a corresponding
  * number of asterisks, like "****". This is useful for passwords and other
@@ -565,6 +584,7 @@ struct linenoiseFolds {
  * an approximation of text we want to hide on the fly: if it is long or
  * contains newlines. */
 int linenoiseBuildHistoryFold(struct linenoiseState *l, struct linenoiseFold *f) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     f->start = f->end = f->displaylen = 0;
     if (l->len == 0 || l->maskmode) return 0;
     if (!linenoiseShouldFoldText(l->buf,l->len)) return 0;
@@ -609,6 +629,7 @@ int linenoiseBuildHistoryFold(struct linenoiseState *l, struct linenoiseFold *f)
 
 /* Return the number of logical lines in the range. */
 static size_t foldCountLines(const char *buf, size_t len) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     size_t lines = 1, j;
     for (j = 0; j < len; j++) {
         if (buf[j] == '\n') lines++;
@@ -619,11 +640,13 @@ static size_t foldCountLines(const char *buf, size_t len) {
 /* Return true if the text should be folded: if it contains newlines or is at
  * least PASTE_FOLD_THRESHOLD bytes long. */
 int linenoiseShouldFoldText(const char *buf, size_t len) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     return memchr(buf, '\n', len) != NULL || len >= PASTE_FOLD_THRESHOLD;
 }
 
 /* Fill f->display with the text shown instead of the folded range. */
 void linenoiseFoldSetRenderedText(struct linenoiseFold *f, const char *buf) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     size_t hidden = f->end - f->start;
     size_t lines = foldCountLines(buf + f->start, hidden);
     int n;
@@ -640,6 +663,7 @@ void linenoiseFoldSetRenderedText(struct linenoiseFold *f, const char *buf) {
  * effect, the rendered text of each fold is updated. Return 1 if folding
  * should be used, or 0 if the buffer should be rendered as-is. */
 static int linenoiseGetRenderFolds(struct linenoiseState *l, struct linenoiseFolds *fs) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     int j;
 
     fs->count = 0;
@@ -669,19 +693,33 @@ static int linenoiseRenderBuffer(struct linenoiseState *l, char **out, size_t *o
     size_t len, pos, src, dst;
     char *r;
     int j, pos_set = 0;
+    int newlines = 0;
 
-    if (!linenoiseGetRenderFolds(l,&fs)) {
-        /* Keep the refresh code simple: it always owns a temporary render
-         * buffer, even when the render is identical to the real edit buffer. */
-        r = malloc(l->len+1);
-        if (r == NULL) return -1;
-        memcpy(r,l->buf,l->len);
-        r[l->len] = '\0';
-        *out = r;
-        *outlen = l->len;
-        *outpos = l->pos;
-        return 0;
+    for (int i = 0 ; i < l->len ; i++) {
+        if (l->buf[i] == '\r') newlines++;
     }
+    /* Skip foldes for now */
+    char NL[] = "\x1b[7m\xe2\x90\xa4\x1b[0m";
+    
+    DEBUG(stderr, "%s:%d %d\n", __FUNCTION__, __LINE__, newlines);
+    r = malloc(l->len+1+newlines*strlen(NL));
+    if (r == NULL) return -1;
+    pos = l->pos;
+    for (int i = 0, w = 0; i < l->len ; i++) {
+        if (l->buf[i] == '\r') {
+            memcpy(r+i,NL,strlen(NL));
+            w += strlen(NL);
+            if (i <= pos) pos += strlen(NL) - 1;
+        } else {
+            r[w++] = l->buf[i];
+        }
+        r[w] = '\0';
+    }
+    *out = r;
+    *outlen = l->len+1+newlines*strlen(NL);
+    *outpos = pos;
+    DEBUG(stderr, "%s:%d %d\n", __FUNCTION__, __LINE__, newlines);
+    return 0;
 
     /* Gaps are copied as-is, folded ranges are replaced by their markers.
      * The bytes inside each [start,end) range stay in l->buf but are not
@@ -733,6 +771,7 @@ static int linenoiseRenderBuffer(struct linenoiseState *l, char **out, size_t *o
 /* Return the number of bytes to move right from pos. If pos is at the start of
  * a folded range, the whole hidden range is skipped by one cursor movement. */
 static size_t linenoiseEditNextLen(struct linenoiseState *l, size_t pos) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     struct linenoiseFolds fs;
     int j;
 
@@ -748,6 +787,7 @@ static size_t linenoiseEditNextLen(struct linenoiseState *l, size_t pos) {
 /* Return the number of bytes to move left from pos. If pos is at the end of a
  * folded range, the whole hidden range is skipped by one cursor movement. */
 static size_t linenoiseEditPrevLen(struct linenoiseState *l, size_t pos) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     struct linenoiseFolds fs;
     int j;
 
@@ -762,6 +802,7 @@ static size_t linenoiseEditPrevLen(struct linenoiseState *l, size_t pos) {
 
 /* Add a fold range, keeping the array sorted by start offset. */
 void linenoiseFoldAdd(struct linenoiseState *l, size_t start, size_t end) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     int j;
 
     if (start >= end || l->fold_count == LINENOISE_MAX_FOLDS) return;
@@ -778,11 +819,13 @@ void linenoiseFoldAdd(struct linenoiseState *l, size_t start, size_t end) {
 
 /* Clear all remembered fold ranges. */
 void linenoiseFoldClear(struct linenoiseState *l) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     l->fold_count = 0;
 }
 
 /* Remove one remembered fold range. */
 static void linenoiseFoldRemove(struct linenoiseState *l, int j) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     memmove(l->fold_start+j,l->fold_start+j+1,
             sizeof(size_t)*(l->fold_count-j-1));
     memmove(l->fold_end+j,l->fold_end+j+1,
@@ -792,6 +835,7 @@ static void linenoiseFoldRemove(struct linenoiseState *l, int j) {
 
 /* Return true if [pos,pos+len) overlaps any folded range. */
 static int linenoiseRangeOverlapsFold(struct linenoiseState *l, size_t pos, size_t len) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     size_t end = pos + len;
     int j;
 
@@ -805,6 +849,7 @@ static int linenoiseRangeOverlapsFold(struct linenoiseState *l, size_t pos, size
 /* Adjust fold ranges after an insertion. If insertion somehow lands inside a
  * fold, remove that fold because it no longer maps to an unchanged range. */
 static void linenoiseAdjustFoldsAfterInsert(struct linenoiseState *l, size_t pos, size_t len) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     int j = 0;
 
     while (j < l->fold_count) {
@@ -823,6 +868,7 @@ static void linenoiseAdjustFoldsAfterInsert(struct linenoiseState *l, size_t pos
 /* Adjust fold ranges after a deletion. If deletion overlaps a fold, remove
  * that fold because it no longer maps to an unchanged range. */
 static void linenoiseAdjustFoldsAfterDelete(struct linenoiseState *l, size_t pos, size_t len) {
+    DEBUG(stderr, "%s:%d\n", __FUNCTION__, __LINE__);
     size_t end = pos + len;
     int j = 0;
 
@@ -902,6 +948,7 @@ static void refreshSingleLine(struct linenoiseState *l, int flags) {
     size_t fullwidth;        /* Display width before horizontal trimming. */
     struct abuf ab;
 
+    DEBUG(stderr, "%s\n", __FUNCTION__);
     if (linenoiseRenderBuffer(l,&render,&len,&pos) == -1) return;
     buf = render;
 
@@ -1072,7 +1119,7 @@ static void refreshMultiLine(struct linenoiseState *l, int flags) {
     l->oldpos = l->pos;
     if (flags & REFRESH_WRITE) l->oldrpos = rpos2;
 
-    if (linenoiseWrite(l,ab.b,ab.len) == -1) {
+    if (linenoiseWriteText(l,ab.b,ab.len) == -1) {
         /* Can't recover from write error. */
     }
     abFree(&ab);
@@ -1183,9 +1230,9 @@ int linenoiseEditInsert(struct linenoiseState *l, const char *c, size_t clen) {
                 /* Avoid a full update of the line in the trivial case:
                  * single-width char, no hints, fits in one line. */
                 if (l->maskmode == 1) {
-                    if (linenoiseWrite(l,"*",1) == -1) return -1;
+                    if (linenoiseWriteText(l,"*",1) == -1) return -1;
                 } else {
-                    if (linenoiseWrite(l,c,clen) == -1) return -1;
+                    if (linenoiseWriteText(l,c,clen) == -1) return -1;
                 }
                 return 0;
             }
@@ -1394,9 +1441,16 @@ static void consume_char(struct linenoiseState *ls, uint8_t ch)
                 ls->command.buf[ls->command.pos] = 0;
                 state = READ_DONE;
             } else if (state == ESCAPE && ls->command.pos == 2) {
-                /* Bare escape, save current ch as readahed */
-                ls->readahead = 0x1000 | ch;
-                ls->command.buf[ls->command.pos] = 0;
+                DEBUG(stderr, "ESCAPE %02x %02x\n", ls->command.buf[0],
+                      ls->command.buf[1]);
+                if (ls->command.buf[1] == 0x0d) {
+                    ls->code_point.buf[ls->code_point.pos++] = '\x0d';
+                    ls->command.pos = 0;
+                } else {
+                    /* Bare escape, save current ch as readahed */
+                    ls->readahead = 0x1000 | ch;
+                    ls->command.buf[ls->command.pos] = 0;
+                }
                 state = READ_DONE;
             } else {
                 /* Throw away invalid escape sequence and restart */
@@ -1457,7 +1511,7 @@ int handle_command(struct linenoiseState *ls)
         } else if (ls->command.buf[0] == 0x0d || ls->command.buf[0] == 0x0a) {
             /* Insert a newline */
             DEBUG(stderr, "Bracketed %d\n", ls->bracketed_paste);
-            linenoiseEditInsertNoRefresh(ls, "\n", 1);
+            linenoiseEditInsertNoRefresh(ls, "\x0d", 1);
         }
         goto out;
     }
