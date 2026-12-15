@@ -44,6 +44,7 @@ extern "C" {
 #endif
 
 #include <stddef.h> /* For size_t. */
+#include <stdint.h>
 
 typedef struct linenoiseCompletions {
   size_t len;
@@ -51,8 +52,8 @@ typedef struct linenoiseCompletions {
 } linenoiseCompletions;
 
 /* Completion API. */
-typedef void(linenoiseCompletionCallback)(const char *, linenoiseCompletions *);
-typedef char*(linenoiseHintsCallback)(const char *, int *color, int *bold);
+typedef void(linenoiseCompletionCallback)(const uint8_t *, linenoiseCompletions *);
+typedef char*(linenoiseHintsCallback)(const uint8_t *, int *color, int *bold);
 typedef void(linenoiseFreeHintsCallback)(void *);
 extern linenoiseHintsCallback *hintsCallback;
 extern linenoiseFreeHintsCallback *freeHintsCallback;

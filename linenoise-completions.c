@@ -29,21 +29,20 @@ void linenoiseRefreshLineWithCompletion(struct linenoiseState *ls, linenoiseComp
     /* Obtain the table of completions if the caller didn't provide one. */
     linenoiseCompletions ctable = { 0, NULL };
     if (lc == NULL) {
-        completionCallback(ls->buf,&ctable);
+        completionCallback(ls->read.buf,&ctable);
         lc = &ctable;
     }
 
     /* Show the edited line with completion if possible, or just refresh. */
     if (ls->completion_idx < lc->len) {
+        /* TODO: clean up this or move to -core */
         struct linenoiseState saved = *ls;
         ls->len = ls->pos = strlen(lc->cvec[ls->completion_idx]);
-        ls->buf = lc->cvec[ls->completion_idx];
-        ls->fold_count = 0;
+        ls->read.buf = (uint8_t *)lc->cvec[ls->completion_idx];
         linenoiseRefreshLineWithFlags(ls,flags);
         ls->len = saved.len;
         ls->pos = saved.pos;
-        ls->buf = saved.buf;
-        ls->fold_count = saved.fold_count;
+        ls->read.buf = saved.read.buf;
     } else {
         linenoiseRefreshLineWithFlags(ls,flags);
     }
@@ -71,7 +70,7 @@ int linenoiseCompleteLine(struct linenoiseState *ls, int keypressed) {
     int nwritten;
     char c = keypressed;
 
-    completionCallback(ls->buf,&lc);
+    completionCallback(ls->read.buf,&lc);
     if (lc.len == 0) {
         linenoiseBeep(ls);
         ls->in_completion = 0;
@@ -97,10 +96,10 @@ int linenoiseCompleteLine(struct linenoiseState *ls, int keypressed) {
             default:
                 /* Update buffer and return */
                 if (ls->completion_idx < lc.len) {
-                    nwritten = snprintf(ls->buf,ls->buflen,"%s",
+                    nwritten = snprintf(
+                        (char *)ls->read.buf, ls->read.length,"%s",
                         lc.cvec[ls->completion_idx]);
                     ls->len = ls->pos = nwritten;
-                    linenoiseFoldClear(ls);
                 }
                 ls->in_completion = 0;
                 break;

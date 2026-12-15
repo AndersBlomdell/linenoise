@@ -1,4 +1,5 @@
-#include "stdio.h"
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
@@ -6,15 +7,15 @@
 #include "linenoise-keycodes.h"
 #include "linenoise-posix.h"
 
-void completion(const char *buf, linenoiseCompletions *lc) {
+void completion(const uint8_t *buf, linenoiseCompletions *lc) {
     if (buf[0] == 'h') {
         linenoiseAddCompletion(lc,"hello");
         linenoiseAddCompletion(lc,"hello there");
     }
 }
 
-char *hints(const char *buf, int *color, int *bold) {
-    if (!strcasecmp(buf,"hello")) {
+char *hints(const uint8_t *buf, int *color, int *bold) {
+    if (!strcasecmp((char *)buf,"hello")) {
         *color = 35;
         *bold = 0;
         return " World";
@@ -23,12 +24,12 @@ char *hints(const char *buf, int *color, int *bold) {
 }
 
 int main(int argc, char **argv) {
-    const char *line;
+    volatile const struct linenoiseEditResult *edit_result;
     char *prgname = argv[0];
     int async = 0;
     const char *prompt = "hello> ";
-    char rbuf[400];
-    char wbuf[400];
+    uint8_t rbuf[400];
+    uint8_t wbuf[400];
     (void) async;
     int multiline = 0;
     
@@ -80,14 +81,14 @@ int main(int argc, char **argv) {
     linenoiseSetMultiLine(ls, multiline);
 
     for (;;) {
-        line = linenoiseEditUntil(ls, NULL);
+        edit_result = linenoiseEditUntil(ls, NULL);
         //fprintf(stderr, "GOT: %p\n", line);
-        if (line == NULL) break;
+        if (edit_result->state == LINENOISE_EDIT_EXIT) break;
         // linenoiseHide(ls);
         // printf("Async output %d.\n", counter++);
         // linenoiseShow(ls);
-        if (line != linenoiseEditMore) {
-            if (line == NULL) break;
+        if (edit_result->state == LINENOISE_EDIT_DONE) {
+            const char *line = edit_result->data;
             /* Do something with the string. */
             if (line[0] != '\0' && line[0] != '/') {
                 printf("echo: '%s'\n", line);

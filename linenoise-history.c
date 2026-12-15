@@ -80,12 +80,12 @@ void linenoiseEditHistoryNext(struct linenoiseState *l, int dir) {
     if (linenoise_history_len > 1) {
         const char *src;
         size_t len;
-        struct linenoiseFold f;
 
         /* Update the current history entry before to
          * overwrite it with the next one. */
         free(linenoise_history[linenoise_history_len - 1 - l->history_index]);
-        linenoise_history[linenoise_history_len - 1 - l->history_index] = strdup(l->buf);
+        linenoise_history[linenoise_history_len - 1 - l->history_index] =
+            strdup((char *)l->read.buf);
         /* Show the new entry */
         l->history_index += (dir == LINENOISE_HISTORY_PREV) ? 1 : -1;
         if (l->history_index < 0) {
@@ -100,18 +100,11 @@ void linenoiseEditHistoryNext(struct linenoiseState *l, int dir) {
          * fixed-buffer API, truncate the entry if it does not fit. */
         src = linenoise_history[linenoise_history_len - 1 - l->history_index];
         len = strlen(src);
-        if (linenoiseEditGrow(l,len) == -1 && len > l->buflen)
-            len = l->buflen;
-        memcpy(l->buf,src,len);
-        l->buf[len] = '\0';
+        if (linenoiseEditGrow(l,len) == -1 && len > l->read.length)
+            len = l->read.length;
+        memcpy(l->read.buf,src,len);
+        l->read.buf[len] = '\0';
         l->len = l->pos = len;
-        linenoiseFoldClear(l);
-
-        /* History stores the real text, but not the original paste ranges.
-         * If the recalled entry needs folding, create one display fold now
-         * so text typed after recall remains outside the folded range. */
-        if (linenoiseBuildHistoryFold(l,&f))
-            linenoiseFoldAdd(l,f.start,f.end);
         linenoiseRefreshLine(l);
     }
 }

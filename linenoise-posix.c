@@ -46,6 +46,7 @@
 #include <unistd.h>
 #include <time.h>
 #include <poll.h>
+#include "linenoise-core.h"
 #include "linenoise-posix.h"
 
 static struct timespec timespec_add_ms(
@@ -163,7 +164,7 @@ static void linenoisePosixDestroy(
     if (context->termios.in_use) {
         tcsetattr(fd,TCSAFLUSH,&context->termios.orig);
         /* Leave bracketed paste mode when leaving raw mode. */
-        write(fd, "\x1b[?2004l", 8);
+        linenoiseWrite(ls, "\x1b[?2004l", 8);
     }
 }    
 
@@ -178,7 +179,7 @@ static void linenoisePosixEnter(
     if (context->termios.in_use) {
         tcsetattr(fd,TCSAFLUSH,&context->termios.raw);
         /* Ask the terminal to wrap paste input between ESC[200~ and ESC[201~. */
-        write(fd, "\x1b[?2004h", 8);
+        linenoiseWrite(ls, "\x1b[?2004h", 8);
     }
 }
 
@@ -192,7 +193,7 @@ static void linenoisePosixLeave(
     if (context->termios.in_use) {
         tcsetattr(fd,TCSAFLUSH,&context->termios.orig);
         /* Leave bracketed paste mode when leaving raw mode. */
-        write(fd, "\x1b[?2004l", 8);
+        linenoiseWrite(ls, "\x1b[?2004l", 8);
     }
 }    
 

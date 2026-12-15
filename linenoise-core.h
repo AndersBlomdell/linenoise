@@ -56,6 +56,15 @@ extern const char *linenoiseEditMore;
 struct linenoiseState;
 struct linenoiseCondition;
 struct linenoiseReaderWriterContext;
+struct linenoiseEditResult {
+    enum linenoiseEditResultState {
+        LINENOISE_EDIT_DONE = 0x01,
+        LINENOISE_EDIT_READ_PENDING = 0x02,
+        LINENOISE_EDIT_WRITE_PENDING = 0x04,
+        LINENOISE_EDIT_EXIT = 0x8
+    } state;
+    const char *data;
+};
 
 typedef int (linenoiseReadCharsUntil)(
     struct linenoiseReaderWriterContext *context,
@@ -89,22 +98,24 @@ struct linenoiseCreate {
     int columns;
     /* Pass EITHER read_buffer and read_buffer_length
      * OR read_buffer_length_max */
-    char *read_buffer;
+    uint8_t *read_buffer;
     size_t read_buffer_length;
     size_t read_buffer_length_max;
     /* Pass EITHER write_buffer and write_buffer_length
      * OR write_buffer_length_max */
-    char *write_buffer;
+    uint8_t *write_buffer;
     size_t write_buffer_length;
     size_t write_buffer_length_max;
     struct linenoiseReaderWriter readerWriter;
 };
 struct linenoiseState *linenoiseCreate(struct linenoiseCreate);
-const char *linenoiseEditUntil(struct linenoiseState *,
-                               struct linenoiseCondition *);
 void linenoiseDestroy(struct linenoiseState *);
+volatile const struct linenoiseEditResult *linenoiseEditUntil(
+    struct linenoiseState *,
+    struct linenoiseCondition *);
 void linenoiseHide(struct linenoiseState *); /* TODO: do we need this */
 void linenoiseShow(struct linenoiseState *); /* TODO: do we need this */
+int linenoiseWrite(struct linenoiseState *ls, const void *buf, size_t count);
 
 /* Other utilities. */
 void linenoiseClearScreen(struct linenoiseState *);
